@@ -376,14 +376,23 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <script>
     const RAW_DATA = __EMBEDDED_DATA__;
 
-    const layoutBase = {
-      paper_bgcolor: "rgba(0,0,0,0)",
-      plot_bgcolor: "rgba(0,0,0,0)",
-      font: { color: "#e2e8f0", size: 12 },
-      margin: { t: 16, r: 24, b: 48, l: 56 },
-      xaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" },
-      yaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" }
-    };
+    function makeLayout(overrides = {}) {
+      const base = {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { color: "#e2e8f0", size: 12 },
+        margin: { t: 16, r: 24, b: 48, l: 64 },
+        xaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155", automargin: true },
+        yaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155", automargin: true }
+      };
+      return {
+        ...base,
+        ...overrides,
+        margin: { ...base.margin, ...(overrides.margin || {}) },
+        xaxis: { ...base.xaxis, ...(overrides.xaxis || {}) },
+        yaxis: { ...base.yaxis, ...(overrides.yaxis || {}) }
+      };
+    }
     const plotCfg = { responsive: true, displayModeBar: false };
 
     const regionSel = document.getElementById("regionFilter");
@@ -468,10 +477,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         textposition: "auto",
         marker: { color: "#ef4444" },
         hovertemplate: "%{y}<br>Views: %{x:,}<extra></extra>"
-      }], {
-        ...layoutBase,
-        margin: { t: 10, r: 20, b: 40, l: 210 }
-      }, plotCfg);
+      }], makeLayout({
+        margin: { t: 10, r: 20, b: 40, l: 210 },
+        xaxis: { type: "linear", rangemode: "tozero" },
+        yaxis: { type: "category" }
+      }), plotCfg);
 
       // 2. Views by Region
       const regMap = {};
@@ -483,7 +493,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         y: regEntries.map(e => e[1]),
         marker: { color: "#38bdf8" },
         hovertemplate: "Region %{x}<br>Views: %{y:,}<extra></extra>"
-      }], layoutBase, plotCfg);
+      }], makeLayout({
+        xaxis: { type: "category", title: "Region" },
+        yaxis: { type: "linear", rangemode: "tozero", title: "Total Views" }
+      }), plotCfg);
 
       // 3. Category Performance (Bar: total views, Line: avg trending score)
       const catStats = {};
@@ -510,15 +523,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           yaxis: "y2",
           x: catEntries.map(e => e[0]),
           y: catEntries.map(e => e[1].scoreSum / e[1].count),
-          line: { color: "#f59e0b", width: 2.5 }
+          line: { color: "#f59e0b", width: 2.5 },
+          marker: { size: 7 }
         }
-      ], {
-        ...layoutBase,
-        margin: { t: 20, r: 64, b: 95, l: 60 },
-        xaxis: { ...layoutBase.xaxis, tickangle: -30 },
-        yaxis2: { overlaying: "y", side: "right", showgrid: false, title: "Avg Score" },
+      ], makeLayout({
+        margin: { t: 24, r: 64, b: 95, l: 64 },
+        xaxis: { type: "category", tickangle: -30 },
+        yaxis: { type: "linear", rangemode: "tozero", title: "Total Views" },
+        yaxis2: { type: "linear", overlaying: "y", side: "right", showgrid: false, title: "Avg Score", automargin: true },
         legend: { orientation: "h", y: 1.12 }
-      }, plotCfg);
+      }), plotCfg);
 
       // 5. Engagement Rate by Region (Standard vs Shorts)
       const engStats = {};
@@ -546,12 +560,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           x: engRegions.map(r => engStats[r].shN ? engStats[r].shSum / engStats[r].shN : 0),
           marker: { color: "#f43f5e" }
         }
-      ], {
-        ...layoutBase,
+      ], makeLayout({
         barmode: "group",
         legend: { orientation: "h", y: 1.12 },
-        xaxis: { ...layoutBase.xaxis, title: "Avg Engagement Rate (%)" }
-      }, plotCfg);
+        xaxis: { type: "linear", rangemode: "tozero", title: "Avg Engagement Rate (%)" },
+        yaxis: { type: "category" }
+      }), plotCfg);
 
       // 6. Trending Velocity Over Time (Avg Views/Hour by Region)
       const velByRegDate = {};
@@ -573,14 +587,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           mode: "lines+markers",
           name: reg,
           x: pts.map(p => p.date),
-          y: pts.map(p => Math.round(p.avg))
+          y: pts.map(p => Math.round(p.avg)),
+          marker: { size: 9 }
         };
       });
-      Plotly.newPlot("chartVelocity", velTraces, {
-        ...layoutBase,
-        yaxis: { ...layoutBase.yaxis, title: "Avg Views / Hour" },
+      Plotly.newPlot("chartVelocity", velTraces, makeLayout({
+        xaxis: { type: "category", title: "Fetched Date" },
+        yaxis: { type: "linear", rangemode: "tozero", title: "Avg Views / Hour" },
         legend: { orientation: "h", y: 1.15 }
-      }, plotCfg);
+      }), plotCfg);
 
       // 4. Channel Leaderboard Table
       const chStats = {};
