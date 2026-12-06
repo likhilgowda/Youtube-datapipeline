@@ -125,7 +125,7 @@ def main() -> None:
     st.title("YouTube Trending Global Analytics")
     st.caption("10 Regions • YouTube Data API v3 • AWS Lambda -> S3 -> PySpark ETL -> Analytics")
 
-    df, source_label = load_data()
+    df, _ = load_data()
     df["fetched_date"] = df["fetched_date"].astype(str)
     df["region"] = df["region"].astype(str)
     df["engagement_rate_pct"] = df["engagement_rate"] * 100.0
@@ -135,7 +135,6 @@ def main() -> None:
 
     # Sidebar Filters
     st.sidebar.header("Dashboard Filters")
-    st.sidebar.info(f"Source: **{source_label}**")
 
     all_regions = sorted(df["region"].dropna().unique().tolist())
     selected_regions = st.sidebar.multiselect("Region", all_regions, default=all_regions)

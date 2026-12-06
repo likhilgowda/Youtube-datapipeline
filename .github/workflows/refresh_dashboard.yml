@@ -1,0 +1,84 @@
+name: Refresh Public Dashboard
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC to refresh GitHub Pages & Streamlit snapshot
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-dashboard:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install pipeline dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install boto3 botocore pandas pyarrow python-dotenv
+
+      - name: Fetch raw data & rebuild Parquet + HTML dashboard
+        env:
+          RAW_BUCKET: ${{ secrets.RAW_BUCKET }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -e
+          if [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] && [ -n "$RAW_BUCKET" ]; then
+            echo "Syncing raw trending JSON from S3 bucket using boto3..."
+            python - <<'PY'
+          import os
+          from pathlib import Path
+          import boto3
+
+          bucket = os.environ["RAW_BUCKET"]
+          region = os.environ.get("AWS_REGION") or "us-east-1"
+          s3 = boto3.client("s3", region_name=region)
+          paginator = s3.get_paginator("list_objects_v2")
+          count = 0
+          for page in paginator.paginate(Bucket=bucket, Prefix="raw/"):
+              for obj in page.get("Contents", []):
+                  key = obj["Key"]
+                  if not key.endswith(".json"):
+                      continue
+                  dest = Path("tmp_raw") / key
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  s3.download_file(bucket, key, str(dest))
+                  count += 1
+          print(f"Downloaded {count} raw JSON files from S3.")
+          PY
+          elif [ -n "$YOUTUBE_API_KEY" ]; then
+            echo "Fetching trending videos directly from YouTube Data API v3..."
+            python src/lambda/fetch_trending.py --local-dir ./tmp_raw
+          else
+            echo "::notice::No AWS S3 or YOUTUBE_API_KEY GitHub Secrets configured yet; skipping refresh."
+            exit 0
+          fi
+
+          python src/glue/transform_trending.py --local-input-dir ./tmp_raw --local-output-dir ./tmp_processed
+          python dashboards/export_dashboard.py
+
+      - name: Commit & push updated snapshot and GitHub Pages HTML
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboards/data/trending_snapshot.json docs/index.html
+          if git diff --cached --quiet; then
+            echo "No dashboard changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: refresh daily YouTube trending dashboard"
+          git push

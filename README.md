@@ -217,10 +217,12 @@ aws glue start-crawler --name youtube-trending-dev-processed-crawler
 
 ## Public Dashboards (Free Hosting)
 
-### 1. GitHub Pages (`docs/index.html`)
+### 1. GitHub Pages (`docs/index.html`) + Automated Daily GitHub Actions
 1. Push this repository to GitHub.
 2. Open **Settings -> Pages** -> set **Source** to **Deploy from a branch** (`main`, folder `/docs`).
 3. Visit `https://<your-username>.github.io/<your-repo>/`.
+4. *(Optional Auto-Refresh)* The workflow [`.github/workflows/refresh_dashboard.yml`](.github/workflows/refresh_dashboard.yml) runs daily at `02:00 UTC` (and manually via **Actions -> Refresh Public Dashboard -> Run workflow**). Add **either** `YOUTUBE_API_KEY` **or** read-only AWS S3 secrets (`RAW_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in **Settings -> Secrets and variables -> Actions**.
+5. Unit tests run automatically on every push via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ### 2. Streamlit Community Cloud (`dashboards/streamlit_app.py`)
 1. Open [share.streamlit.io](https://share.streamlit.io/), click **Create app**, select this repo (`main`), and set main file path to `dashboards/streamlit_app.py`.
