@@ -1,0 +1,4 @@
+aws_region      = "us-east-1"
+environment     = "dev"
+project_name    = "youtube-trending"
+youtube_api_key = "REPLACE_WITH_YOUR_YOUTUBE_DATA_API_V3_KEY"

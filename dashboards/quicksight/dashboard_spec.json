@@ -1,0 +1,515 @@
+{
+  "schemaVersion": "1.0",
+  "dashboardName": "YouTube Trending Global Analytics",
+  "description": "Amazon QuickSight dataset, calculated fields, filter controls, and 6-visual dashboard specification backed by Athena + Glue Data Catalog.",
+  "dataSource": {
+    "DataSourceId": "youtube-trending-athena-ds",
+    "Name": "YouTube Trending Athena Source",
+    "Type": "ATHENA",
+    "DataSourceParameters": {
+      "AthenaParameters": {
+        "WorkGroup": "youtube-trending-dev-analytics"
+      }
+    }
+  },
+  "dataSet": {
+    "DataSetId": "youtube-trending-processed-ds",
+    "Name": "youtube_trending_processed",
+    "ImportMode": "SPICE",
+    "PhysicalTableMap": {
+      "processed-parquet-table": {
+        "RelationalTable": {
+          "DataSourceArn": "arn:aws:quicksight:${AWS_REGION}:${AWS_ACCOUNT_ID}:datasource/youtube-trending-athena-ds",
+          "Catalog": "AwsDataCatalog",
+          "Schema": "youtube_trending_dev_db",
+          "Name": "processed",
+          "InputColumns": [
+            { "Name": "video_id", "Type": "STRING" },
+            { "Name": "title", "Type": "STRING" },
+            { "Name": "channel_id", "Type": "STRING" },
+            { "Name": "channel_title", "Type": "STRING" },
+            { "Name": "published_at", "Type": "DATETIME" },
+            { "Name": "category_id", "Type": "STRING" },
+            { "Name": "view_count", "Type": "INTEGER" },
+            { "Name": "like_count", "Type": "INTEGER" },
+            { "Name": "comment_count", "Type": "INTEGER" },
+            { "Name": "duration", "Type": "INTEGER" },
+            { "Name": "duration_iso", "Type": "STRING" },
+            { "Name": "fetched_at", "Type": "DATETIME" },
+            { "Name": "engagement_rate", "Type": "DECIMAL" },
+            { "Name": "views_per_hour", "Type": "DECIMAL" },
+            { "Name": "trending_score", "Type": "DECIMAL" },
+            { "Name": "is_short", "Type": "BIT" },
+            { "Name": "fetched_date", "Type": "STRING" },
+            { "Name": "region", "Type": "STRING" }
+          ]
+        }
+      }
+    },
+    "LogicalTableMap": {
+      "processed-logical": {
+        "Alias": "youtube_trending_processed",
+        "Source": {
+          "PhysicalTableId": "processed-parquet-table"
+        },
+        "DataTransforms": [
+          {
+            "CreateColumnsOperation": {
+              "Columns": [
+                {
+                  "ColumnName": "fetched_date_dt",
+                  "ColumnId": "calc-fetched-date-dt",
+                  "Expression": "parseDate({fetched_date}, 'yyyy-MM-dd')"
+                },
+                {
+                  "ColumnName": "category_name",
+                  "ColumnId": "calc-category-name",
+                  "Expression": "ifelse({category_id}='1','Film & Animation',{category_id}='2','Autos & Vehicles',{category_id}='10','Music',{category_id}='15','Pets & Animals',{category_id}='17','Sports',{category_id}='19','Travel & Events',{category_id}='20','Gaming',{category_id}='22','People & Blogs',{category_id}='23','Comedy',{category_id}='24','Entertainment',{category_id}='25','News & Politics',{category_id}='26','Howto & Style',{category_id}='27','Education',{category_id}='28','Science & Technology',{category_id}='29','Nonprofits & Activism',concat('Category ',{category_id}))"
+                },
+                {
+                  "ColumnName": "engagement_rate_pct",
+                  "ColumnId": "calc-engagement-rate-pct",
+                  "Expression": "{engagement_rate} * 100"
+                },
+                {
+                  "ColumnName": "video_format",
+                  "ColumnId": "calc-video-format",
+                  "Expression": "ifelse({is_short} = 1, 'YouTube Short (<60s)', 'Standard Video')"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "dashboardDefinition": {
+    "DataSetIdentifierDeclarations": [
+      {
+        "Identifier": "youtube_trending",
+        "DataSetArn": "arn:aws:quicksight:${AWS_REGION}:${AWS_ACCOUNT_ID}:dataset/youtube-trending-processed-ds"
+      }
+    ],
+    "FilterGroups": [
+      {
+        "FilterGroupId": "filter-group-region",
+        "CrossDataset": "SINGLE_DATASET",
+        "ScopeConfiguration": {
+          "SelectedSheets": {
+            "SheetVisualScopingConfigurations": [
+              {
+                "SheetId": "overview-sheet",
+                "Scope": "ALL_VISUALS"
+              }
+            ]
+          }
+        },
+        "Filters": [
+          {
+            "CategoryFilter": {
+              "FilterId": "filter-region",
+              "Column": {
+                "DataSetIdentifier": "youtube_trending",
+                "ColumnName": "region"
+              },
+              "Configuration": {
+                "FilterListConfiguration": {
+                  "MatchOperator": "CONTAINS",
+                  "SelectAllOptions": "FILTER_ALL_VALUES"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "FilterGroupId": "filter-group-date",
+        "CrossDataset": "SINGLE_DATASET",
+        "ScopeConfiguration": {
+          "SelectedSheets": {
+            "SheetVisualScopingConfigurations": [
+              {
+                "SheetId": "overview-sheet",
+                "Scope": "ALL_VISUALS"
+              }
+            ]
+          }
+        },
+        "Filters": [
+          {
+            "TimeRangeFilter": {
+              "FilterId": "filter-fetched-date",
+              "Column": {
+                "DataSetIdentifier": "youtube_trending",
+                "ColumnName": "fetched_date_dt"
+              },
+              "IncludeMinimum": true,
+              "IncludeMaximum": true,
+              "TimeGranularity": "DAY"
+            }
+          }
+        ]
+      },
+      {
+        "FilterGroupId": "filter-group-category",
+        "CrossDataset": "SINGLE_DATASET",
+        "ScopeConfiguration": {
+          "SelectedSheets": {
+            "SheetVisualScopingConfigurations": [
+              {
+                "SheetId": "overview-sheet",
+                "Scope": "ALL_VISUALS"
+              }
+            ]
+          }
+        },
+        "Filters": [
+          {
+            "CategoryFilter": {
+              "FilterId": "filter-category",
+              "Column": {
+                "DataSetIdentifier": "youtube_trending",
+                "ColumnName": "category_name"
+              },
+              "Configuration": {
+                "FilterListConfiguration": {
+                  "MatchOperator": "CONTAINS",
+                  "SelectAllOptions": "FILTER_ALL_VALUES"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "CalculatedFields": [
+      {
+        "DataSetIdentifier": "youtube_trending",
+        "Name": "weighted_engagement_rate_pct",
+        "Expression": "((sum({like_count}) + sum({comment_count})) / nullIf(sum({view_count}), 0)) * 100"
+      },
+      {
+        "DataSetIdentifier": "youtube_trending",
+        "Name": "avg_views_per_video",
+        "Expression": "sum({view_count}) / distinct_count({video_id})"
+      }
+    ],
+    "Sheets": [
+      {
+        "SheetId": "overview-sheet",
+        "Name": "YouTube Trending Overview",
+        "FilterControls": [
+          {
+            "Dropdown": {
+              "FilterControlId": "ctrl-region",
+              "Title": "Region",
+              "SourceFilterId": "filter-region",
+              "Type": "MULTI_SELECT"
+            }
+          },
+          {
+            "DateTimePicker": {
+              "FilterControlId": "ctrl-date",
+              "Title": "Trending Date",
+              "SourceFilterId": "filter-fetched-date",
+              "Type": "DATE_RANGE"
+            }
+          },
+          {
+            "Dropdown": {
+              "FilterControlId": "ctrl-category",
+              "Title": "Category",
+              "SourceFilterId": "filter-category",
+              "Type": "MULTI_SELECT"
+            }
+          }
+        ],
+        "Visuals": [
+          {
+            "BarChartVisual": {
+              "VisualId": "visual-top-videos-by-views",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Top Videos by Views" }
+              },
+              "ChartConfiguration": {
+                "Orientation": "HORIZONTAL",
+                "BarsArrangement": "CLUSTERED",
+                "FieldWells": {
+                  "BarChartAggregatedFieldWells": {
+                    "Category": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-title",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "title" }
+                        }
+                      }
+                    ],
+                    "Values": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-max-views",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "view_count" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "MAX" }
+                        }
+                      }
+                    ],
+                    "Colors": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-region-color",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "region" }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "SortConfiguration": {
+                  "CategorySort": [
+                    {
+                      "FieldSort": { "FieldId": "meas-max-views", "Direction": "DESC" }
+                    }
+                  ],
+                  "CategoryItemsLimit": { "ItemsLimit": 15, "OtherCategories": "EXCLUDE" }
+                }
+              }
+            }
+          },
+          {
+            "BarChartVisual": {
+              "VisualId": "visual-views-by-region",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Views by Region" }
+              },
+              "ChartConfiguration": {
+                "Orientation": "VERTICAL",
+                "FieldWells": {
+                  "BarChartAggregatedFieldWells": {
+                    "Category": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-region",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "region" }
+                        }
+                      }
+                    ],
+                    "Values": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-sum-views",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "view_count" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "SUM" }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "SortConfiguration": {
+                  "CategorySort": [
+                    {
+                      "FieldSort": { "FieldId": "meas-sum-views", "Direction": "DESC" }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "ComboChartVisual": {
+              "VisualId": "visual-category-performance",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Category Performance (Total Views & Avg Trending Score)" }
+              },
+              "ChartConfiguration": {
+                "BarsArrangement": "CLUSTERED",
+                "FieldWells": {
+                  "ComboChartAggregatedFieldWells": {
+                    "Category": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-category-name",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "category_name" }
+                        }
+                      }
+                    ],
+                    "BarValues": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-cat-views",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "view_count" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "SUM" }
+                        }
+                      }
+                    ],
+                    "LineValues": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-cat-score",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "trending_score" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "AVERAGE" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "TableVisual": {
+              "VisualId": "visual-channel-leaderboard",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Channel Leaderboard" }
+              },
+              "ChartConfiguration": {
+                "FieldWells": {
+                  "TableAggregatedFieldWells": {
+                    "GroupBy": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-channel-title",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "channel_title" }
+                        }
+                      }
+                    ],
+                    "Values": [
+                      {
+                        "CategoricalMeasureField": {
+                          "FieldId": "meas-unique-videos",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "video_id" },
+                          "AggregationFunction": "DISTINCT_COUNT"
+                        }
+                      },
+                      {
+                        "CategoricalMeasureField": {
+                          "FieldId": "meas-regions-reached",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "region" },
+                          "AggregationFunction": "DISTINCT_COUNT"
+                        }
+                      },
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-channel-views",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "view_count" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "SUM" }
+                        }
+                      },
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-channel-eng",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "engagement_rate_pct" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "AVERAGE" }
+                        }
+                      },
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-channel-score",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "trending_score" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "MAX" }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "SortOptions": {
+                  "RowSort": [
+                    {
+                      "FieldSort": { "FieldId": "meas-channel-views", "Direction": "DESC" }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "BarChartVisual": {
+              "VisualId": "visual-engagement-rate-by-region",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Engagement Rate by Region (%)" }
+              },
+              "ChartConfiguration": {
+                "Orientation": "HORIZONTAL",
+                "BarsArrangement": "CLUSTERED",
+                "FieldWells": {
+                  "BarChartAggregatedFieldWells": {
+                    "Category": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-eng-region",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "region" }
+                        }
+                      }
+                    ],
+                    "Values": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-avg-eng-pct",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "engagement_rate_pct" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "AVERAGE" }
+                        }
+                      }
+                    ],
+                    "Colors": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-video-format",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "video_format" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "LineChartVisual": {
+              "VisualId": "visual-trending-velocity-over-time",
+              "Title": {
+                "Visibility": "VISIBLE",
+                "FormatText": { "PlainText": "Trending Velocity Over Time (Avg Views/Hour)" }
+              },
+              "ChartConfiguration": {
+                "Type": "LINE",
+                "FieldWells": {
+                  "LineChartAggregatedFieldWells": {
+                    "Category": [
+                      {
+                        "DateDimensionField": {
+                          "FieldId": "dim-fetched-date",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "fetched_date_dt" },
+                          "DateGranularity": "DAY"
+                        }
+                      }
+                    ],
+                    "Values": [
+                      {
+                        "NumericalMeasureField": {
+                          "FieldId": "meas-views-per-hour",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "views_per_hour" },
+                          "AggregationFunction": { "SimpleNumericalAggregation": "AVERAGE" }
+                        }
+                      }
+                    ],
+                    "Colors": [
+                      {
+                        "CategoricalDimensionField": {
+                          "FieldId": "dim-line-region",
+                          "Column": { "DataSetIdentifier": "youtube_trending", "ColumnName": "region" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
