@@ -1,10 +1,43 @@
-# YouTube Trending Data Pipeline
+<p align="center">
+  <img src="assets/logo.png" alt="YouTube Data Pipeline Logo" width="420" />
+</p>
 
-An end-to-end, low-cost, serverless data engineering pipeline on AWS that ingests trending YouTube videos across **10 regions** (`US`, `IN`, `GB`, `DE`, `FR`, `JP`, `KR`, `BR`, `CA`, `AU`) every 6 hours, stores raw JSON in Amazon S3 (with Glacier archival after 90 days), transforms and deduplicates records with AWS Glue PySpark into partitioned Parquet, catalogs tables with AWS Glue Crawler, and enables analytics in Amazon Athena and Amazon QuickSight.
+<h1 align="center">YouTube Trending Data Pipeline</h1>
+
+<p align="center">
+  <strong>End-to-end serverless AWS data engineering pipeline tracking trending YouTube videos across 10 global regions</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11" />
+  <img src="https://img.shields.io/badge/AWS-Lambda%20%7C%20S3%20%7C%20Glue%20%7C%20Athena-FF9900?style=flat-square&logo=amazonaws&logoColor=white" alt="AWS" />
+  <img src="https://img.shields.io/badge/Terraform-IaC-7B42BC?style=flat-square&logo=terraform&logoColor=white" alt="Terraform" />
+  <img src="https://img.shields.io/badge/PySpark-Glue%204.0-E25A1C?style=flat-square&logo=apachespark&logoColor=white" alt="PySpark" />
+  <img src="https://img.shields.io/badge/Dashboards-Pages%20%7C%20Streamlit%20%7C%20QuickSight-EF4444?style=flat-square" alt="Dashboards" />
+</p>
 
 ---
 
-## Architecture
+## Overview
+
+This project implements a production-grade, low-cost data pipeline that collects top trending YouTube videos every 6 hours across **10 regions** (`US`, `IN`, `GB`, `DE`, `FR`, `JP`, `KR`, `BR`, `CA`, `AU`), archives raw JSON in Amazon S3, transforms and deduplicates records with AWS Glue (PySpark) into partitioned Parquet, catalogs schemas for Amazon Athena SQL analytics, and serves interactive dashboards via **GitHub Pages**, **Streamlit Community Cloud**, and **Amazon QuickSight**.
+
+### Key Highlights
+- **Resilient Ingestion (`src/lambda/fetch_trending.py`)**: Calls YouTube Data API v3 (`videos.list`, `chart=mostPopular`, `maxResults=50`) with a 10,000 units/day quota ledger, TTL response caching, exponential backoff with jitter, and per-region error isolation.
+- **Infrastructure as Code (`terraform/`)**: Provisions encrypted S3 buckets (`raw`, `processed`, `athena-results`), 90-day Glacier lifecycle archival, least-privilege IAM roles, EventBridge 6-hour scheduler, Glue 4.0 ETL job, Glue Crawler, and Athena Workgroup.
+- **PySpark ETL & Data Quality (`src/glue/transform_trending.py`)**: Flattens nested JSON, parses ISO-8601 durations to seconds, derives `engagement_rate`, `views_per_hour`, `trending_score`, and `is_short`, deduplicates by `(video_id, region, fetched_date)`, and fails the job if `>5%` of rows fail DQ checks.
+- **Analytics & Public Dashboards**: Includes 5 ready-to-run Athena SQL queries, QuickSight spec (`JSON` + `MD`), a zero-server GitHub Pages dashboard (`docs/index.html`), and a Streamlit Cloud app (`dashboards/streamlit_app.py`).
+
+---
+
+## System Architecture
+
+<p align="center">
+  <img src="assets/architecture_flow.jpg" alt="YouTube Trending Data Pipeline System Flow" width="100%" />
+</p>
+
+<details>
+<summary>View Text Architecture Diagram</summary>
 
 ```text
 +--------------------+     Every 6 Hours      +----------------------------------+
@@ -15,8 +48,7 @@ An end-to-end, low-cost, serverless data engineering pipeline on AWS that ingest
                                               +----------------+-----------------+
                                                                |
                                                                | YouTube Data API v3
-                                                               | videos.list (chart=mostPopular,
-                                                               | maxResults=50, 10 regions)
+                                                               | videos.list (10 regions)
                                                                v
 +--------------------------------------------------------------------------------+
 | Amazon S3 (Raw Bucket)                                                         |
@@ -30,7 +62,7 @@ An end-to-end, low-cost, serverless data engineering pipeline on AWS that ingest
 | AWS Glue 4.0 PySpark Job (2x G.1X On-Demand)                                   |
 | src/glue/transform_trending.py                                                 |
 | - Flatten snippet/statistics/contentDetails/topicDetails                       |
-| - Parse ISO-8601 duration -> seconds, compute engagement_rate, views_per_hour, |
+| - ISO-8601 duration -> seconds, engagement_rate, views_per_hour,               |
 |   trending_score, is_short (<60s)                                              |
 | - Data Quality gate (drop null video_id/view_count; fail if >5% bad rows)      |
 | - Deduplicate by (video_id, region, fetched_date) keeping latest fetched_at    |
@@ -50,11 +82,14 @@ An end-to-end, low-cost, serverless data engineering pipeline on AWS that ingest
                    |                                   |
                    v                                   v
 +----------------------------------+   +-----------------------------------------+
-| Amazon Athena (SQL Analytics)    |   | Amazon QuickSight (BI Dashboard)        |
-| sql/athena/*.sql                 |   | dashboards/quicksight/dashboard_spec.*  |
-| Results -> s3://<athena-bucket>  |   +-----------------------------------------+
-+----------------------------------+
+| Amazon Athena (SQL Analytics)    |   | Dashboards                              |
+| sql/athena/*.sql                 |   | - QuickSight (dashboards/quicksight/)   |
+| Results -> s3://<athena-bucket>  |   | - GitHub Pages (docs/index.html)        |
++----------------------------------+   | - Streamlit Cloud (streamlit_app.py)    |
+                                       +-----------------------------------------+
 ```
+
+</details>
 
 ---
 
@@ -62,20 +97,23 @@ An end-to-end, low-cost, serverless data engineering pipeline on AWS that ingest
 
 ```text
 youtube-trending-pipeline/
+├── assets/
+│   ├── logo.png                                # Project logo
+│   └── architecture_flow.jpg                   # System flow diagram
 ├── terraform/
-│   ├── versions.tf                 # Terraform & AWS provider configuration
-│   ├── variables.tf                # Configurable parameters & validations
-│   ├── terraform.tfvars.example    # Example Terraform variable values
-│   ├── s3.tf                       # Raw, processed, athena-results buckets & lifecycle
-│   ├── iam.tf                      # Least-privilege IAM roles (Lambda, Glue ETL, Crawler)
-│   ├── lambda_eventbridge.tf       # Lambda zip packaging + 6-hour EventBridge trigger
-│   ├── glue_athena.tf              # Glue DB, Glue Job, Crawler, Trigger, Athena Workgroup
-│   └── outputs.tf                  # Bucket names, ARNs, role ARNs, Glue/Athena outputs
+│   ├── versions.tf                             # Terraform & AWS provider config
+│   ├── variables.tf                            # Input variables & validations
+│   ├── terraform.tfvars.example                # Variable template (safe to commit)
+│   ├── s3.tf                                   # S3 buckets & 90-day Glacier lifecycle
+│   ├── iam.tf                                  # Least-privilege IAM roles
+│   ├── lambda_eventbridge.tf                   # Lambda zip packaging + 6h EventBridge rule
+│   ├── glue_athena.tf                          # Glue DB, Job, Crawler, Trigger, Athena Workgroup
+│   └── outputs.tf                              # Bucket names, ARNs, role ARNs
 ├── src/
 │   ├── lambda/
-│   │   └── fetch_trending.py       # YouTube API v3 ingestion Lambda + local CLI
+│   │   └── fetch_trending.py                   # YouTube Data API v3 ingestion Lambda & CLI
 │   └── glue/
-│       └── transform_trending.py   # Glue PySpark ETL + pure-Python transform helpers
+│       └── transform_trending.py               # Glue PySpark ETL & local Parquet runner
 ├── sql/
 │   └── athena/
 │       ├── top_10_trending_by_views_per_region.sql
@@ -85,18 +123,20 @@ youtube-trending-pipeline/
 │       └── engagement_rate_by_region.sql
 ├── dashboards/
 │   ├── data/
-│   │   └── trending_snapshot.json    # Committed dataset snapshot for public dashboards
-│   ├── export_dashboard.py           # Generates snapshot JSON & GitHub Pages HTML
-│   ├── streamlit_app.py              # Live Streamlit Community Cloud dashboard
+│   │   └── trending_snapshot.json              # Transformed 490-row snapshot for public BI
+│   ├── export_dashboard.py                     # Generates snapshot JSON & docs/index.html
+│   ├── streamlit_app.py                        # Streamlit Community Cloud dashboard
 │   └── quicksight/
-│       ├── dashboard_spec.json       # QuickSight DataSource, DataSet, Dashboard spec
-│       └── dashboard_spec.md         # Import & configuration walkthrough
+│       ├── dashboard_spec.json                 # QuickSight DataSource, DataSet & Dashboard spec
+│       └── dashboard_spec.md                   # QuickSight import guide
 ├── docs/
-│   └── index.html                    # GitHub Pages interactive Plotly.js dashboard
+│   └── index.html                              # GitHub Pages interactive Plotly.js dashboard
 ├── tests/
-│   ├── test_transform.py           # Unit tests (flattening, metrics, dedup, DQ, Parquet)
-│   └── test_fetch_trending.py      # Unit tests (S3 key, quota, cache, retries, partial fail)
-├── .env.example
+│   ├── test_transform.py                       # PySpark-equivalent transform, DQ & dedup tests
+│   └── test_fetch_trending.py                  # Quota, cache, retry & partial-failure tests
+├── .streamlit/
+│   └── config.toml                             # Streamlit dark theme configuration
+├── .env.example                                # Local environment variables template
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -104,191 +144,119 @@ youtube-trending-pipeline/
 
 ---
 
-## Prerequisites
+## Getting Started
 
-- **Python 3.11+**
-- **Terraform >= 1.5.0**
-- **AWS CLI v2** configured with credentials (`aws configure`)
-- **Google Cloud / YouTube Data API v3 Key**
+### 1. Get a YouTube Data API v3 Key
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create/select a project.
+2. Enable **YouTube Data API v3** in **APIs & Services -> Library**.
+3. Create an API key under **APIs & Services -> Credentials -> + Create Credentials -> API Key**.
+4. *(Recommended)* Restrict the key to **YouTube Data API v3**.
+   - Free quota is **10,000 units/day**; 10 regions x 4 runs/day consumes only **40 units/day**.
 
----
-
-## 1. How to Get a YouTube Data API v3 Key
-
-1. Sign in to the [Google Cloud Console](https://console.cloud.google.com/).
-2. Create a new project (e.g., `youtube-trending-pipeline`) or select an existing one.
-3. Navigate to **APIs & Services** -> **Library**.
-4. Search for **YouTube Data API v3** and click **Enable**.
-5. Navigate to **APIs & Services** -> **Credentials** -> **+ Create Credentials** -> **API Key**.
-6. Copy the generated key.
-7. *(Recommended)* Click **Edit API key** -> **API restrictions** -> **Restrict key** -> select **YouTube Data API v3**.
-8. Default quota is **10,000 units/day**. Each `videos.list` request costs **1 unit**, so 10 regions x 4 runs/day uses only **40 units/day** (0.4% of quota).
-
----
-
-## 2. Local Setup
+### 2. Local Setup & Unit Tests
 
 ```bash
-# 1. Create and activate a virtual environment
-python -m venv .venv
-# Linux/macOS:
-source .venv/bin/activate
-# Windows PowerShell:
-# .\.venv\Scripts\Activate.ps1
-
-# 2. Install Python dependencies
+# Install dependencies
 pip install -r requirements.txt
 
-# 3. Configure local environment variables
+# Configure local environment
 cp .env.example .env
-# Edit .env and set YOUTUBE_API_KEY, RAW_BUCKET, AWS_REGION
+# Add your YOUTUBE_API_KEY in .env
 
-# 4. Run unit tests
+# Run unit tests (24 tests)
 pytest -v
 ```
 
+### 3. Test Ingestion & Transformation Locally
+
+```bash
+# Dry-run test against YouTube Data API v3
+python src/lambda/fetch_trending.py --regions US IN --dry-run
+
+# Fetch all 10 regions into ./tmp_raw/
+python src/lambda/fetch_trending.py --local-dir ./tmp_raw
+
+# Transform raw JSON to partitioned Parquet in ./tmp_processed/
+python src/glue/transform_trending.py --local-input-dir ./tmp_raw --local-output-dir ./tmp_processed
+
+# Refresh static dashboard snapshot & GitHub Pages HTML
+python dashboards/export_dashboard.py
+```
+
 ---
 
-## 3. Deploy Infrastructure with Terraform
+## Deploy to AWS with Terraform
 
 ```bash
 cd terraform
-
-# Copy example variables and set your YouTube API key
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars (never commit terraform.tfvars to git)
+# Set youtube_api_key inside terraform.tfvars (never commit terraform.tfvars)
 
-# Initialize providers
 terraform init
-
-# Preview changes
 terraform plan
-
-# Provision S3 buckets, IAM roles, Lambda, EventBridge, Glue Job, Crawler, Athena Workgroup
 terraform apply
 ```
 
-Note the bucket names and ARNs printed by `terraform output`.
-
----
-
-## 4. How to Test Lambda Locally
-
-You can run the ingestion script locally in **dry-run** mode (calls YouTube API without writing to S3) or write raw JSON to a local directory:
+### Run & Verify AWS Components
 
 ```bash
-# Load .env variables (PowerShell / Bash)
-export YOUTUBE_API_KEY="your_real_api_key"
-export AWS_REGION="us-east-1"
+# Trigger Lambda ingestion manually
+aws lambda invoke --function-name youtube-trending-dev-fetch-trending --payload '{}' response.json
 
-# Dry run for 2 regions (no S3 write)
-python src/lambda/fetch_trending.py --regions US IN --dry-run
-
-# Fetch all 10 regions and save partitioned JSON locally under ./tmp_raw/
-python src/lambda/fetch_trending.py --local-dir ./tmp_raw
-```
-
-To invoke the deployed Lambda directly in AWS:
-
-```bash
-aws lambda invoke \
-  --function-name youtube-trending-dev-fetch-trending \
-  --payload '{}' \
-  --cli-binary-format raw-in-base64-out \
-  response.json && cat response.json
-```
-
----
-
-## 5. How to Run the AWS Glue Job
-
-The Glue job runs automatically every 6 hours (`cron(15 */6 * * ? *)`), or you can trigger it on demand after raw files land in S3:
-
-```bash
-# Start the Glue PySpark transformation job
+# Run Glue PySpark ETL job and Crawler
 aws glue start-job-run --job-name youtube-trending-dev-transform-trending
-
-# Check job run status
-aws glue get-job-runs --job-name youtube-trending-dev-transform-trending --max-items 1
-
-# Run the Glue Crawler to register new Parquet partitions in Athena
 aws glue start-crawler --name youtube-trending-dev-processed-crawler
 ```
 
----
-
-## 6. How to View Data in Amazon Athena & QuickSight
-
-1. Open the **Amazon Athena** console in your deployment region.
-2. Switch **Workgroup** to `youtube-trending-dev-analytics` (auto-configures the `athena-results` S3 bucket and a 10 GB per-query scan guardrail).
-3. Select **Database**: `youtube_trending_dev_db` and verify table `processed` is listed.
-4. Run any of the 5 analytics queries in `sql/athena/`:
-   - `sql/athena/top_10_trending_by_views_per_region.sql`
-   - `sql/athena/category_performance.sql`
-   - `sql/athena/channel_leaderboard.sql`
-   - `sql/athena/trending_velocity_day_over_day.sql`
-   - `sql/athena/engagement_rate_by_region.sql`
-5. For BI dashboards:
-   - **Free Public Dashboards (Recommended for GitHub)**:
-     - **GitHub Pages**: Static interactive dashboard in `docs/index.html` (generated via `python dashboards/export_dashboard.py`).
-     - **Streamlit Community Cloud**: Live Python app at `dashboards/streamlit_app.py` (reads live S3 when AWS secrets are configured, or falls back to `dashboards/data/trending_snapshot.json`).
-   - **Enterprise AWS BI**: Follow [dashboards/quicksight/dashboard_spec.md](dashboards/quicksight/dashboard_spec.md) to import `dashboards/quicksight/dashboard_spec.json`.
+### View Analytics in Amazon Athena
+1. Open **Amazon Athena** -> switch Workgroup to `youtube-trending-dev-analytics`.
+2. Select database `youtube_trending_dev_db` and table `processed`.
+3. Execute any query in [`sql/athena/`](sql/athena/).
 
 ---
 
-## 7. Push to GitHub & Host Public Dashboards (Free)
+## Public Dashboards (Free Hosting)
 
-### Push to GitHub (Secrets Safe)
+### 1. GitHub Pages (`docs/index.html`)
+1. Push this repository to GitHub.
+2. Open **Settings -> Pages** -> set **Source** to **Deploy from a branch** (`main`, folder `/docs`).
+3. Visit `https://<your-username>.github.io/<your-repo>/`.
 
-`.gitignore` excludes `.env`, `terraform/terraform.tfvars`, `.terraform/`, `*.tfstate*`, `tmp_raw/`, and `tmp_processed/`.
-
-```bash
-git add .
-git commit -m "Add end-to-end YouTube Trending Data Pipeline and dashboards"
-git branch -M main
-git remote add origin https://github.com/<your-username>/<your-repo>.git
-git push -u origin main
-```
-
-### Deploy Dashboard on GitHub Pages (`docs/index.html`)
-
-1. Open your GitHub repository -> **Settings** -> **Pages**.
-2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
-3. Select branch **`main`** and folder **`/docs`**, then click **Save**.
-4. Your live dashboard will be published at:
-   `https://<your-username>.github.io/<your-repo>/`
-
-### Deploy Dashboard on Streamlit Community Cloud (`dashboards/streamlit_app.py`)
-
-1. Sign in at [share.streamlit.io](https://share.streamlit.io/) with your GitHub account.
-2. Click **Create app** -> select your repository, branch `main`, and main file path:
-   `dashboards/streamlit_app.py`
-3. *(Optional — for live S3 data)* Open **Advanced settings -> Secrets** and add:
-   ```toml
-   RAW_BUCKET = "youtube-trending-dev-raw-755329540298"
-   AWS_REGION = "us-east-1"
-   AWS_ACCESS_KEY_ID = "your_readonly_s3_access_key"
-   AWS_SECRET_ACCESS_KEY = "your_readonly_s3_secret_key"
+### 2. Streamlit Community Cloud (`dashboards/streamlit_app.py`)
+1. Open [share.streamlit.io](https://share.streamlit.io/), click **Create app**, select this repo (`main`), and set main file path to `dashboards/streamlit_app.py`.
+2. *(Optional live S3 mode)* Add `RAW_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` (using a read-only IAM user) in **App Settings -> Secrets**. Without secrets, it automatically loads `dashboards/data/trending_snapshot.json`.
+3. Test locally anytime via:
+   ```bash
+   streamlit run dashboards/streamlit_app.py
    ```
-   *(If omitted, the app automatically loads `dashboards/data/trending_snapshot.json`.)*
-4. Click **Deploy** to get your live URL: `https://<your-app>.streamlit.app`.
+
+### 3. Amazon QuickSight
+Follow [`dashboards/quicksight/dashboard_spec.md`](dashboards/quicksight/dashboard_spec.md) to import [`dashboards/quicksight/dashboard_spec.json`](dashboards/quicksight/dashboard_spec.json) (6 visuals, 6 calculated fields, Region/Date/Category filters).
 
 ---
 
-## 8. Monthly Cost Estimate (Low-Cost On-Demand Architecture)
+## Sample Transformed Data
 
-Assuming 4 runs/day (every 6 hours), 10 regions x 50 videos = 500 records/run (~1.5 MB raw JSON/run, ~45 MB/month):
+Sample rows produced from live YouTube Data API v3 data (`490` deduplicated rows across `10` regions):
 
-| Service | Usage Assumptions | Estimated Monthly Cost (USD) |
-|---|---|---|
-| **YouTube Data API v3** | 40 quota units/day (limit: 10,000/day) | **$0.00** (Free quota) |
-| **AWS Lambda** | 120 invocations/mo, 256 MB, ~10s avg | **$0.00** (Within Always-Free tier) |
-| **Amazon EventBridge** | 120 scheduled rule triggers/mo | **$0.00** (Free for AWS service targets) |
-| **Amazon S3** | < 1 GB raw + processed + Glacier after 90d | **~$0.05** |
-| **AWS Glue ETL (On-Demand)** | 2x G.1X (2 DPU) x ~2 min/run x 120 runs/mo (~8 DPU-hrs @ \$0.44/DPU-hr) | **~$3.52** *(or ~\$0.88/mo if scheduled 1x/day)* |
-| **AWS Glue Crawler** | 2 DPU x ~1 min/run x 120 runs/mo (~4 DPU-hrs) | **~$1.76** *(or ~\$0.44/mo if scheduled 1x/day)* |
-| **Amazon Athena** | Partitioned Snappy Parquet scans (< 10 GB/mo @ \$5/TB) | **< $0.05** |
-| **Total (Pipeline Core)** | Without QuickSight Author license | **~$5.40 / month** |
-| **Amazon QuickSight** *(optional)* | 1 Author (SPICE included up to 10 GB) | **\$24.00 / month** (Standard/Enterprise Author) |
+| `region` | `title` | `view_count` | `engagement_rate` | `is_short` |
+|---|---|---:|---:|:---:|
+| `IN` | मोर करेजा हो \| Power Star #Pawan Singh \| Mor Kareja Ho | 22,703,265 | 1.10% | `false` |
+| `AU` | Star Wars: Starfighter \| Teaser Trailer | 21,795,624 | 1.56% | `false` |
+| `FR` | Marvel’s Iron Man \| Official Reveal Trailer | 18,972,751 | 2.69% | `false` |
+| `US` | Marvel’s Iron Man \| Official Reveal Trailer | 18,957,463 | 2.69% | `false` |
+| `AU` | River \| Official Trailer 2 | 9,177,884 | 0.11% | `false` |
 
-> **Cost Tip:** Adjusting `glue_job_schedule` and `glue_crawler_schedule` in `terraform/variables.tf` from every 6 hours to once daily (`cron(15 0 * * ? *)`) reduces monthly Glue costs to **~$1.40/month** while keeping 6-hour raw ingestion intact.
+---
+
+## Monthly Cost Estimate
+
+| Service | Usage Assumptions | Estimated Cost (USD) |
+|---|---|---:|
+| **YouTube Data API v3** | 40 units/day (limit: 10,000/day) | **$0.00** |
+| **AWS Lambda + EventBridge** | 120 runs/mo, 256 MB | **$0.00** (Free Tier) |
+| **Amazon S3** | < 1 GB raw + processed + 90d Glacier | **~$0.05** |
+| **AWS Glue (On-Demand)** | 2x `G.1X` ETL + Crawler (`cron(15 */6 * * ? *)`) | **~$5.28** *(~$1.32/mo if run 1x/day)* |
+| **Amazon Athena** | Partitioned Snappy Parquet scans (< 10 GB/mo) | **< $0.05** |
+| **GitHub Pages / Streamlit Cloud** | Public repository hosting | **$0.00** |
+| **Amazon QuickSight** *(optional)* | 1 Author (enterprise BI) | **\$24.00** |
